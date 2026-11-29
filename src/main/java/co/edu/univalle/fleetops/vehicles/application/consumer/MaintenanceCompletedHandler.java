@@ -3,6 +3,7 @@ package co.edu.univalle.fleetops.vehicles.application.consumer;
 import co.edu.univalle.fleetops.vehicles.application.event.EventData;
 import co.edu.univalle.fleetops.vehicles.application.event.IncomingEvent;
 import co.edu.univalle.fleetops.vehicles.application.event.VehicleEvents;
+import co.edu.univalle.fleetops.vehicles.application.exception.InvalidEventDataException;
 import co.edu.univalle.fleetops.vehicles.application.port.out.EventOutbox;
 import co.edu.univalle.fleetops.vehicles.application.port.out.StatusHistoryRepository;
 import co.edu.univalle.fleetops.vehicles.application.port.out.VehicleRepository;
@@ -14,18 +15,27 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * {@code maintenance_completed_event} (Mantenimiento, G3): quita {@code MAINTENANCE:<maintenance_order_id>} y,
- * si trae {@code incident_id} (mantenimiento correctivo), también {@code INCIDENT:<incident_id>}. El vehículo
- * vuelve a ACTIVE solo si no le queda ningún bloqueo.
+ * {@code maintenance_completed_event} (Mantenimiento, G3): quita {@code MAINTENANCE:<maintenance_id>} y, si trae
+ * {@code incident_id}, también {@code INCIDENT:<incident_id>}. Un mantenimiento correctivo puede no tener bloqueo
+ * de mantenimiento (el PUT solo se acepta desde ACTIVE), así que cada bloqueo se quita si existe. El historial y
+ * {@code vehicle_status_changed_event} se registran solo si cambia el estado.
  */
 public class MaintenanceCompletedHandler extends VehicleEventHandler {
 
     /** Tipo de evento que atiende. */
     public static final String EVENT_TYPE = "maintenance_completed_event";
+
+    private static final Logger LOG = LoggerFactory.getLogger(MaintenanceCompletedHandler.class);
+    private static final String MAINTENANCE_ID = "maintenance_id";
+    /** Nombre que usa el catálogo de G3; se acepta mientras se confirma el definitivo. */
+    private static final String MAINTENANCE_ORDER_ID = "maintenance_order_id";
 
     /**
      * Crea el consumidor.
@@ -47,26 +57,48 @@ public class MaintenanceCompletedHandler extends VehicleEventHandler {
 
     @Override
     public boolean handle(IncomingEvent event) {
-        UUID vehicleId = EventData.uuid(event.data(), "vehicle_id");
-        String maintenanceOrderId = EventData.text(event.data(), "maintenance_order_id");
-        String incidentId = EventData.optionalText(event.data(), "incident_id");
-        Optional<Vehicle> found = activeVehicle(vehicleId);
+        Payload payload = read(event);
+        Optional<Vehicle> found = activeVehicle(payload.vehicleId());
         if (found.isEmpty()) {
+            LOG.warn("Maintenance {} completed for unknown or deleted vehicle {}", payload.maintenanceId(),
+                    payload.vehicleId());
             return false;
         }
         List<String> keys = new ArrayList<>();
-        keys.add(BlockType.MAINTENANCE + ":" + maintenanceOrderId);
-        if (incidentId != null) {
-            keys.add(BlockType.INCIDENT + ":" + incidentId);
+        keys.add(BlockType.MAINTENANCE + ":" + payload.maintenanceId());
+        if (payload.incidentId() != null) {
+            keys.add(BlockType.INCIDENT + ":" + payload.incidentId());
         }
         Vehicle vehicle = found.get();
         VehicleStatus previous = vehicle.status();
         OffsetDateTime now = now();
         if (!vehicle.removeBlocks(keys, now)) {
+            LOG.info("Vehicle {} has no block for maintenance {}: nothing to change", payload.vehicleId(),
+                    payload.maintenanceId());
             return false;
         }
-        saveStatusChange(vehicle, previous, StatusChangeCause.MAINTENANCE_COMPLETED, BlockType.MAINTENANCE.name(),
-                VehicleEvents.BLOCK_REMOVED, maintenanceOrderId, now);
+        Vehicle saved = save(vehicle);
+        if (saved.status() != previous) {
+            recordStatusChange(saved, previous, StatusChangeCause.MAINTENANCE_COMPLETED, BlockType.MAINTENANCE.name(),
+                    VehicleEvents.BLOCK_REMOVED, payload.maintenanceId().toString(), payload.incidentId(), now);
+        }
         return true;
+    }
+
+    private static Payload read(IncomingEvent event) {
+        Map<String, Object> data = event.data();
+        String idField = !data.containsKey(MAINTENANCE_ID) && data.containsKey(MAINTENANCE_ORDER_ID)
+                ? MAINTENANCE_ORDER_ID : MAINTENANCE_ID;
+        try {
+            return new Payload(EventData.uuid(data, "vehicle_id"), EventData.uuid(data, idField),
+                    EventData.optionalText(data, "incident_id"));
+        } catch (InvalidEventDataException invalid) {
+            // El mensaje no se borra: tras 3 intentos SQS lo pasa a la DLQ
+            LOG.error("Invalid {}: {}", EVENT_TYPE, invalid.getMessage());
+            throw invalid;
+        }
+    }
+
+    private record Payload(UUID vehicleId, UUID maintenanceId, String incidentId) {
     }
 }

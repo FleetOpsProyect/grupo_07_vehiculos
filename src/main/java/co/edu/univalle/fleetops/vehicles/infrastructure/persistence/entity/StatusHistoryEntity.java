@@ -44,6 +44,9 @@ public class StatusHistoryEntity {
     @Column(name = "source_id", length = 64)
     private String sourceId;
 
+    @Column(name = "incident_id", length = 64)
+    private String incidentId;
+
     @Column(name = "changed_at", nullable = false)
     private OffsetDateTime changedAt;
 }

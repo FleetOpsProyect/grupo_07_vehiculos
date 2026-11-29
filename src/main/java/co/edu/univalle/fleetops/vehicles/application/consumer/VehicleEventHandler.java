@@ -125,7 +125,25 @@ public abstract class VehicleEventHandler implements IncomingEventHandler {
      */
     protected void recordStatusChange(Vehicle saved, VehicleStatus previous, StatusChangeCause cause,
                                       String causeType, String action, String sourceId, OffsetDateTime now) {
-        history.save(StatusHistoryEntry.of(saved.id(), previous, saved.status(), cause, sourceId, now));
+        recordStatusChange(saved, previous, cause, causeType, action, sourceId, null, now);
+    }
+
+    /**
+     * Igual que el anterior, guardando además en el historial el incidente relacionado.
+     *
+     * @param saved vehículo guardado
+     * @param previous estado antes del cambio
+     * @param cause causa para el historial
+     * @param causeType tipo de la causa en el evento
+     * @param action acción en el evento
+     * @param sourceId id que originó el cambio
+     * @param incidentId incidente relacionado, o nulo
+     * @param now momento del cambio
+     */
+    protected void recordStatusChange(Vehicle saved, VehicleStatus previous, StatusChangeCause cause,
+                                      String causeType, String action, String sourceId, String incidentId,
+                                      OffsetDateTime now) {
+        history.save(StatusHistoryEntry.of(saved.id(), previous, saved.status(), cause, sourceId, incidentId, now));
         outbox.record(VehicleEvents.STATUS_CHANGED, saved.id(),
                 VehicleEvents.statusChanged(saved, previous, causeType, action, sourceId));
     }

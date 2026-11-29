@@ -135,7 +135,7 @@ El contenido de cada `data` se arma en `application/event/VehicleEvents`, con lo
 | Evento consumido | Consumidor (`application/consumer`) | Efecto |
 | --- | --- | --- |
 | `severe_incident_reported_event` (G5) | `SevereIncidentReportedHandler` | Agrega `INCIDENT:<incident_id>` → BLOCKED |
-| `maintenance_completed_event` (G3) | `MaintenanceCompletedHandler` | Quita `MAINTENANCE:<maintenance_order_id>` y, si viene, `INCIDENT:<incident_id>` |
+| `maintenance_completed_event` (G3) | `MaintenanceCompletedHandler` | Quita `MAINTENANCE:<maintenance_id>` (acepta también `maintenance_order_id`; debe ser UUID) y, si viene, `INCIDENT:<incident_id>`. Historial y evento solo si cambia el estado (HU-06) |
 | `document_expired_event` (G1) | `DocumentExpiredHandler` | Si `owner_type` es VEHICLE, agrega `DOCUMENT:<document_id>` |
 | `document_renewed_event` (G1) | `DocumentRenewedHandler` | Si `owner_type` es VEHICLE, quita `DOCUMENT:<previous_document_id>` |
 | `route_started_event` (G6) | `RouteStartedHandler` | Marca la ruta en curso → ON_ROUTE si no hay bloqueos |
@@ -324,7 +324,7 @@ datos no responde, cualquier endpoint responde 503 `SERVICE_UNAVAILABLE` y regis
 - G6 publica aún con nombres en español (`RutaIniciadaEvent`, `RutaFinalizadaEvent`): esos mensajes llegan como
   tipo desconocido y se descartan. Los consumidores de rutas esperan `route_started_event` y
   `route_finished_event` con `route_id` y `vehicle_id` UUID.
-- G3 debe enviar `maintenance_order_id` igual al `maintenance_id` del `PUT /vehicles/{id}/status`, o el bloqueo
+- G3 debe enviar `maintenance_id` (o `maintenance_order_id`), en formato UUID, igual al `maintenance_id` del `PUT /vehicles/{id}/status`, o el bloqueo
   de mantenimiento no se quita.
 - Nombre del evento de edición: se publica `vehicle_updated_event` (contrato y ejemplo del catálogo); la
   columna del catálogo v4 dice `vehicle_update_event` y debe corregirse.

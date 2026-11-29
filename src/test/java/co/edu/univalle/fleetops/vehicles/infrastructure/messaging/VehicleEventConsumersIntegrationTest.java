@@ -3,6 +3,7 @@ package co.edu.univalle.fleetops.vehicles.infrastructure.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import co.edu.univalle.fleetops.vehicles.infrastructure.support.LocalStackSupport;
@@ -99,6 +100,26 @@ class VehicleEventConsumersIntegrationTest extends MessagingIntegrationTest {
         assertThat(historyRows(id)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM vehicle_block WHERE vehicle_id = ?::uuid",
                 Integer.class, id)).isZero();
+    }
+
+    @Test
+    void preventiveMaintenanceFromHttp_completedEventReturnsTheVehicleToActive() throws Exception {
+        String id = createVehicle("CON004");
+        String maintenanceId = UUID.randomUUID().toString();
+        mvc.perform(put("/vehicles/{id}/status", id).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"IN_MAINTENANCE\", \"maintenance_id\": \"%s\"}"
+                                .formatted(maintenanceId)))
+                .andExpect(status().isOk());
+
+        send("maintenance_completed_event", """
+                {"maintenance_id": "%s", "vehicle_id": "%s"}""".formatted(maintenanceId, id));
+        awaitStatus(id, "ACTIVE");
+
+        assertThat(jdbc.queryForList("SELECT source_id FROM status_history WHERE vehicle_id = ?::uuid "
+                + "AND cause = 'MAINTENANCE_COMPLETED'", String.class, id)).containsExactly(maintenanceId);
+        assertThat(statusChanges(id)).containsExactly(
+                "ACTIVE>IN_MAINTENANCE MAINTENANCE:BLOCK_ADDED v1",
+                "IN_MAINTENANCE>ACTIVE MAINTENANCE:BLOCK_REMOVED v2");
     }
 
     @Test

@@ -22,6 +22,7 @@ public class StatusHistoryMapper {
         entity.setToStatus(entry.toStatus());
         entity.setCause(entry.cause());
         entity.setSourceId(entry.sourceId());
+        entity.setIncidentId(entry.incidentId());
         entity.setChangedAt(entry.changedAt());
         return entity;
     }

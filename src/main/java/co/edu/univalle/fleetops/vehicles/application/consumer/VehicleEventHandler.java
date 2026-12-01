@@ -147,4 +147,21 @@ public abstract class VehicleEventHandler implements IncomingEventHandler {
         outbox.record(VehicleEvents.STATUS_CHANGED, saved.id(),
                 VehicleEvents.statusChanged(saved, previous, causeType, action, sourceId));
     }
+
+    /**
+     * Guarda el vehículo y deja una fila en el historial sin publicar evento de cambio de estado.
+     *
+     * @param vehicle vehículo ya modificado
+     * @param previous estado antes del cambio
+     * @param cause causa para el historial
+     * @param sourceId id que originó el cambio
+     * @param now momento del cambio
+     * @return el vehículo guardado
+     */
+    protected Vehicle saveHistoryOnly(Vehicle vehicle, VehicleStatus previous, StatusChangeCause cause,
+                                      String sourceId, OffsetDateTime now) {
+        Vehicle saved = vehicles.save(vehicle);
+        history.save(StatusHistoryEntry.of(saved.id(), previous, saved.status(), cause, sourceId, null, now));
+        return saved;
+    }
 }

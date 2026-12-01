@@ -45,7 +45,7 @@ public class SevereIncidentReportedHandler extends VehicleEventHandler {
     @Override
     public boolean handle(IncomingEvent event) {
         UUID vehicleId = EventData.uuid(event.data(), "vehicle_id");
-        String incidentId = EventData.text(event.data(), "incident_id");
+        String incidentId = EventData.uuid(event.data(), "incident_id").toString();
         Optional<Vehicle> found = activeVehicle(vehicleId);
         if (found.isEmpty()) {
             return false;
@@ -56,8 +56,12 @@ public class SevereIncidentReportedHandler extends VehicleEventHandler {
         if (!vehicle.addBlock(BlockType.INCIDENT, incidentId, "SEVERE_INCIDENT", now)) {
             return false;
         }
-        saveStatusChange(vehicle, previous, StatusChangeCause.INCIDENT_REPORTED, BlockType.INCIDENT.name(),
-                VehicleEvents.BLOCK_ADDED, incidentId, now);
+        if (previous == vehicle.status()) {
+            saveHistoryOnly(vehicle, previous, StatusChangeCause.INCIDENT_REPORTED, incidentId, now);
+        } else {
+            saveStatusChange(vehicle, previous, StatusChangeCause.INCIDENT_REPORTED, BlockType.INCIDENT.name(),
+                    VehicleEvents.BLOCK_ADDED, incidentId, now);
+        }
         return true;
     }
 }

@@ -171,7 +171,7 @@ class VehicleEventConsumersIntegrationTest extends MessagingIntegrationTest {
     @Test
     void eventForUnknownVehicle_isRecordedAsProcessedWithoutChanges() {
         send("severe_incident_reported_event", """
-                {"incident_id": "inc-1", "vehicle_id": "%s"}""".formatted(UUID.randomUUID()));
+                {"incident_id": "%s", "vehicle_id": "%s"}""".formatted(UUID.randomUUID(), UUID.randomUUID()));
 
         await().atMost(TIMEOUT).untilAsserted(() -> assertThat(processedCount()).isEqualTo(1));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events", Integer.class)).isZero();

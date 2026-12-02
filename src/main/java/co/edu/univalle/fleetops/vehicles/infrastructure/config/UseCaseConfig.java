@@ -234,7 +234,7 @@ public class UseCaseConfig {
     }
 
     /**
-     * Consumidor de {@code route_finished_event}.
+     * Consumidor de {@code route_completed_event} (fin de ruta, completada o interrumpida).
      *
      * @param vehicles persistencia de vehículos
      * @param history persistencia del historial

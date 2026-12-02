@@ -53,7 +53,7 @@ class RouteHandlersTest extends ConsumerTestSupport {
     @Test
     void eventTypes_areTheRouteEvents() {
         assertThat(started.eventType()).isEqualTo("route_started_event");
-        assertThat(finished.eventType()).isEqualTo("route_finished_event");
+        assertThat(finished.eventType()).isEqualTo("route_completed_event");
     }
 
     @Test
@@ -139,6 +139,25 @@ class RouteHandlersTest extends ConsumerTestSupport {
                 .containsEntry("cause", Map.of("type", "ROUTE", "action", "ROUTE_FINISHED",
                         "source_id", routeId.toString()));
         assertThat(historyEntry().cause()).isEqualTo(StatusChangeCause.ROUTE_FINISHED);
+    }
+
+    @Test
+    void finished_telemetryContractPayload_interruptedRouteAddsTheDistanceRoundedToOneDecimal() {
+        // data tal como lo publica Telemetría (G6): trae campos que no usamos y route_status INTERRUPTED
+        Vehicle vehicle = activeVehicle();
+        vehicle.startRoute(routeId, NOW);
+        stored(vehicle);
+        when(routes.markApplied(routeId, vehicle.id(), new BigDecimal("11.1"), NOW)).thenReturn(true);
+
+        boolean changed = finished.handle(event("route_completed_event", "route_id", routeId.toString(),
+                "assignment_id", "asig-inc-01", "vehicle_id", vehicle.id().toString(),
+                "driver_id", "11111111-2222-4333-8444-555555555555", "route_status", "INTERRUPTED",
+                "started_at", "2026-12-01T18:10:00-05:00", "finished_at", "2026-12-01T18:25:00-05:00",
+                "distance_km", 11.12));
+
+        assertThat(changed).isTrue();
+        assertThat(vehicle.odometerKm()).isEqualByComparingTo("15211.1");
+        assertThat(vehicle.status()).isEqualTo(VehicleStatus.ACTIVE);
     }
 
     @Test

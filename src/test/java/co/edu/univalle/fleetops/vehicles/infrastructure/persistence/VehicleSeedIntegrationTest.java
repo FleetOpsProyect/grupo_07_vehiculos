@@ -64,17 +64,17 @@ class VehicleSeedIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void seed_loads50ActiveVehiclesWithTheExpectedMixAndTheirCreationHistory() {
+    void seed_loads250ActiveVehiclesWithTheExpectedMixAndTheirCreationHistory() {
         runSeed();
 
-        assertThat(count("SELECT count(*) FROM vehicle")).isEqualTo(50);
-        assertThat(count("SELECT count(*) FROM vehicle WHERE vehicle_type = ?", "CAR")).isEqualTo(20);
-        assertThat(count("SELECT count(*) FROM vehicle WHERE vehicle_type = ?", "PICKUP_TRUCK")).isEqualTo(20);
+        assertThat(count("SELECT count(*) FROM vehicle")).isEqualTo(250);
+        assertThat(count("SELECT count(*) FROM vehicle WHERE vehicle_type = ?", "CAR")).isEqualTo(100);
+        assertThat(count("SELECT count(*) FROM vehicle WHERE vehicle_type = ?", "PICKUP_TRUCK")).isEqualTo(100);
         assertThat(count("SELECT count(*) FROM vehicle WHERE vehicle_type = ?", "SPECIALIZED_VEHICLE"))
-                .isEqualTo(10);
-        assertThat(count("SELECT count(*) FROM vehicle WHERE status = 'ACTIVE' AND deleted = FALSE")).isEqualTo(50);
+                .isEqualTo(50);
+        assertThat(count("SELECT count(*) FROM vehicle WHERE status = 'ACTIVE' AND deleted = FALSE")).isEqualTo(250);
         assertThat(count("SELECT count(*) FROM status_history WHERE cause = 'VEHICLE_CREATED' "
-                + "AND from_status IS NULL AND to_status = 'ACTIVE'")).isEqualTo(50);
+                + "AND from_status IS NULL AND to_status = 'ACTIVE'")).isEqualTo(250);
         assertThat(count("SELECT count(*) FROM vehicle_block")).isZero();
     }
 
@@ -85,7 +85,7 @@ class VehicleSeedIntegrationTest extends PostgresIntegrationTest {
 
         List<SeedRow> rows = jdbc.query(SEED_ROWS_SQL, (rs, rowNum) -> toSeedRow(rs));
 
-        assertThat(rows).hasSize(50);
+        assertThat(rows).hasSize(250);
         for (SeedRow row : rows) {
             assertThatCode(() -> VehicleValidationRules.validateNewVehicle(row.plate(), row.type(),
                     row.details(), row.odometerKm(), currentYear))
@@ -99,8 +99,8 @@ class VehicleSeedIntegrationTest extends PostgresIntegrationTest {
         runSeed();
         runSeed();
 
-        assertThat(count("SELECT count(*) FROM vehicle")).isEqualTo(50);
-        assertThat(count("SELECT count(*) FROM status_history")).isEqualTo(50);
+        assertThat(count("SELECT count(*) FROM vehicle")).isEqualTo(250);
+        assertThat(count("SELECT count(*) FROM status_history")).isEqualTo(250);
     }
 
     @Test
@@ -109,8 +109,8 @@ class VehicleSeedIntegrationTest extends PostgresIntegrationTest {
 
         mvc.perform(get("/vehicles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(50))
+                .andExpect(jsonPath("$.total").value(250))
                 .andExpect(jsonPath("$.content", hasSize(20)))
-                .andExpect(jsonPath("$.summary.ACTIVE").value(50));
+                .andExpect(jsonPath("$.summary.ACTIVE").value(250));
     }
 }

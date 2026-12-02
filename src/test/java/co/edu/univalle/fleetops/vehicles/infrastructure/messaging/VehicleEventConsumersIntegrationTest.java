@@ -150,8 +150,8 @@ class VehicleEventConsumersIntegrationTest extends MessagingIntegrationTest {
 
         send("route_started_event", "{\"route_id\": \"%s\", \"vehicle_id\": \"%s\"}".formatted(routeId, id));
         awaitStatus(id, "ON_ROUTE");
-        send("route_finished_event", finished);
-        send("route_finished_event", finished);
+        send("route_completed_event", finished);
+        send("route_completed_event", finished);
         await().atMost(TIMEOUT).untilAsserted(() -> assertThat(processedCount()).isEqualTo(3));
 
         assertThat(statusOf(id)).isEqualTo("ACTIVE");

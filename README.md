@@ -128,7 +128,7 @@ Vehículos publica los 5 eventos del contrato (sección 4) y consume los 6 de la
 | `vehicle_updated_event` | `UpdateVehicleService` | `PUT /vehicles/{id}` que cambia algún campo; lleva `changed_fields`. Si no cambia nada, no publica ni sube la versión |
 | `vehicle_status_changed_event` | `ChangeToMaintenanceService` y los consumidores | Cada vez que cambian los bloqueos (aunque el estado no cambie) o la ruta cambia el estado. Causa `MAINTENANCE`, `INCIDENT` o `DOCUMENT` con `BLOCK_ADDED` / `BLOCK_REMOVED`, o `ROUTE` con `ROUTE_STARTED` / `ROUTE_FINISHED`. Cada uno deja una fila en `status_history` |
 | `vehicle_deleted_event` | `DeleteVehicleService` | `DELETE /vehicles/{id}` exitoso. Repetir la baja de un vehículo ya eliminado no publica. Si Asignaciones (G2) no responde, no se borra ni se publica |
-| `vehicle_odometer_updated_event` | `RouteFinishedHandler` | `route_finished_event`: suma `distance_km` una sola vez por `route_id` (tabla `applied_route`, V6) |
+| `vehicle_odometer_updated_event` | `RouteFinishedHandler` | `route_completed_event`: suma `distance_km` una sola vez por `route_id` (tabla `applied_route`, V6) |
 
 El contenido de cada `data` se arma en `application/event/VehicleEvents`, con los campos del contrato.
 
@@ -139,7 +139,7 @@ El contenido de cada `data` se arma en `application/event/VehicleEvents`, con lo
 | `document_expired_event` (G1) | `DocumentExpiredHandler` | Si `owner_type` es VEHICLE, agrega `DOCUMENT:<document_id>` |
 | `document_renewed_event` (G1) | `DocumentRenewedHandler` | Si `owner_type` es VEHICLE, quita `DOCUMENT:<previous_document_id>` |
 | `route_started_event` (G6) | `RouteStartedHandler` | Marca la ruta en curso → ON_ROUTE si no hay bloqueos |
-| `route_finished_event` (G6) | `RouteFinishedHandler` | Suma la distancia al odómetro y libera la ruta |
+| `route_completed_event` (G6) | `RouteFinishedHandler` | Suma la distancia al odómetro y libera la ruta |
 
 Reglas comunes: un vehículo desconocido o eliminado no cambia (salvo el fin de ruta, que suma igual) y el
 listener lo registra como `had no effect`; repetir un bloqueo o quitar uno que no existe no hace nada; un
@@ -321,9 +321,9 @@ datos no responde, cualquier endpoint responde 503 `SERVICE_UNAVAILABLE` y regis
 
 - Suscribir `vehicles_queue` a los topics de G1, G3, G5 y G6 (ver «Pendiente»). Hasta entonces los
   consumidores no reciben nada en AWS.
-- G6 publica aún con nombres en español (`RutaIniciadaEvent`, `RutaFinalizadaEvent`): esos mensajes llegan como
-  tipo desconocido y se descartan. Los consumidores de rutas esperan `route_started_event` y
-  `route_finished_event` con `route_id` y `vehicle_id` UUID.
+- G6 publica `route_started_event` y `route_completed_event` (con `route_status` COMPLETED o INTERRUPTED: en los dos
+  casos se suma `distance_km`, redondeado a un decimal). `route_id` y `vehicle_id` deben ser UUID de Vehículos; los
+  demás campos del evento (incluidos los duplicados en español) se ignoran.
 - G3 debe enviar `maintenance_id` (o `maintenance_order_id`), en formato UUID, igual al `maintenance_id` del `PUT /vehicles/{id}/status`, o el bloqueo
   de mantenimiento no se quita.
 - Nombre del evento de edición: se publica `vehicle_updated_event` (contrato y ejemplo del catálogo); la

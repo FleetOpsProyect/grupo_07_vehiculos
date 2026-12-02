@@ -17,14 +17,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * {@code route_finished_event} (Telemetría, G6): suma {@code distance_km} al odómetro una sola vez por
+ * {@code route_completed_event} (Telemetría, G6): suma {@code distance_km} al odómetro una sola vez por
  * {@code route_id}, libera la ruta y publica {@code vehicle_odometer_updated_event}. También suma en un
  * vehículo eliminado. Si el vehículo sale de ON_ROUTE, publica además {@code vehicle_status_changed_event}.
  */
 public class RouteFinishedHandler extends VehicleEventHandler {
 
     /** Tipo de evento que atiende. */
-    public static final String EVENT_TYPE = "route_finished_event";
+    public static final String EVENT_TYPE = "route_completed_event";
 
     private final AppliedRouteRepository routes;
 

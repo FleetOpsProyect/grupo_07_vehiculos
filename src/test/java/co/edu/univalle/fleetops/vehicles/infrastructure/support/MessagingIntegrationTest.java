@@ -13,6 +13,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -25,8 +26,13 @@ import org.springframework.test.context.DynamicPropertySource;
  * aquí y no en cada clase): un segundo contexto arrancaría otro listener sobre la misma cola y le quitaría
  * mensajes al primero. {@code @AutoConfigureObservability} activa el exportador de Prometheus, que las
  * pruebas de Spring Boot desactivan por defecto.
+ *
+ * <p>{@code @DirtiesContext} cierra el contexto al terminar cada clase: si quedara vivo en la caché, su
+ * publicador del outbox seguiría corriendo cada 200 ms sobre la misma base y le quitaría eventos a las
+ * pruebas que vienen después (por ejemplo, la de dos publicadores en {@code OutboxTransactionIntegrationTest}).
  */
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @AutoConfigureObservability
 @Import(MessagingIntegrationTest.TestHandlers.class)
 public abstract class MessagingIntegrationTest extends PostgresIntegrationTest {

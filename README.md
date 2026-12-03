@@ -23,7 +23,12 @@ docker compose --profile app down        # apagar (agregue -v para borrar la bas
 
 - Swagger: http://localhost:8085/swagger-ui.html
 - Listo: http://localhost:8085/ready. `/health` y `/metrics` van en el puerto 8085 en local y en el
-  **18001** en producción (`MANAGEMENT_SERVER_PORT`); `/ready` siempre está en el 8085.
+  **18001** en producción (`MANAGEMENT_SERVER_PORT`); `/ready` siempre está en el 8085. En producción el
+  8085 también responde `GET /health` con solo `{"status":"UP"}` (200) o el estado caído (503), sin detalles.
+- Seguridad (hallazgos de ZAP y Strix): una ruta inexistente responde 404 `NOT_FOUND` (antes 500), un método
+  no soportado 405 con `Allow` y un `Content-Type` no soportado 415. Todas las respuestas llevan
+  `X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy`, `Permissions-Policy`,
+  `Referrer-Policy` y las políticas `Cross-Origin-*` (`SecurityHeadersFilter`).
 - `docker compose up -d` levanta PostgreSQL (puerto 3050) y **LocalStack** (SNS y SQS, puerto 4566) con el
   topic `fleetops_vehicle_events` y las colas `vehicles_queue` y `vehicles_queue_dlq` ya creados. Sin
   LocalStack, apaguen la mensajería con `FLEETOPS_MESSAGING_ENABLED=false` (ver «Mensajería»).

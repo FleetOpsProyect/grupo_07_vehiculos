@@ -10,18 +10,24 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /** Traduce las excepciones al formato de error del contrato. Los códigos HTTP salen de la tabla de abajo. */
 @RestControllerAdvice
@@ -145,6 +151,67 @@ public class GlobalExceptionHandler {
         LOG.warn("Concurrent update conflict on {}", request.getRequestURI().replaceAll("[\r\n]", "_"));
         return build(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
                 "Service temporarily unavailable, please try again", request, null);
+    }
+
+    /**
+     * Ruta que no existe (por ejemplo {@code /robots.txt} o {@code /}). Antes caía en el manejador
+     * genérico y respondía 500 con un stack trace en el log por cada petición (hallazgo de ZAP).
+     *
+     * @param exception ruta sin controlador ni recurso estático
+     * @param request petición en curso
+     * @return 404 {@code NOT_FOUND}, sin detalles internos
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleNoResource(NoResourceFoundException exception,
+            HttpServletRequest request) {
+        LOG.debug("No resource for {}", request.getRequestURI().replaceAll("[\r\n]", "_"));
+        return build(HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found", request, null);
+    }
+
+    /**
+     * Método HTTP que la ruta no admite (por ejemplo {@code PATCH /vehicles}).
+     *
+     * @param exception método no soportado, con los métodos permitidos
+     * @param request petición en curso
+     * @return 405 {@code METHOD_NOT_ALLOWED} con la cabecera {@code Allow}
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException exception,
+            HttpServletRequest request) {
+        ApiErrorResponse body = new ApiErrorResponse("METHOD_NOT_ALLOWED", "Method not allowed",
+                OffsetDateTime.now(clock), request.getRequestURI(), null);
+        Set<HttpMethod> allowed = exception.getSupportedHttpMethods();
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        if (allowed != null) {
+            response.allow(allowed.toArray(HttpMethod[]::new));
+        }
+        return response.body(body);
+    }
+
+    /**
+     * Cuerpo con un {@code Content-Type} que la ruta no acepta (por ejemplo {@code text/plain}).
+     *
+     * @param exception tipo de contenido no soportado
+     * @param request petición en curso
+     * @return 415 {@code UNSUPPORTED_MEDIA_TYPE}
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException exception,
+            HttpServletRequest request) {
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "Content type not supported",
+                request, null);
+    }
+
+    /**
+     * El cliente pide un formato que no se puede producir. Se responde sin cuerpo, porque el JSON
+     * de error tampoco sería aceptable para ese cliente.
+     *
+     * @param exception formato de respuesta no aceptable
+     * @return 406 sin cuerpo
+     */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<Void> handleNotAcceptable(HttpMediaTypeNotAcceptableException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).build();
     }
 
     /**

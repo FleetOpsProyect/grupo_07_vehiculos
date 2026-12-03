@@ -26,9 +26,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 
 class GlobalExceptionHandlerTest {
 
@@ -155,5 +160,49 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(404);
         assertThat(response.getBody().code()).isEqualTo("VEHICLE_NOT_FOUND");
         assertThat(response.getBody().message()).isEqualTo("No vehicle exists with id abc");
+    }
+
+    @Test
+    void handleMethodNotAllowed_returns405WithAllowHeaderAndNoErrorLog() {
+        var exception = new HttpRequestMethodNotSupportedException("PATCH", List.of("GET", "POST"));
+
+        ResponseEntity<ApiErrorResponse> response = handler.handleMethodNotAllowed(exception, request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(405);
+        assertThat(response.getBody().code()).isEqualTo("METHOD_NOT_ALLOWED");
+        assertThat(response.getBody().path()).isEqualTo("/vehicles/x/status");
+        assertThat(response.getHeaders().getAllow()).containsExactlyInAnyOrder(HttpMethod.GET, HttpMethod.POST);
+        assertThat(logs.list).isEmpty();
+    }
+
+    @Test
+    void handleMethodNotAllowed_withoutSupportedMethods_omitsAllowHeader() {
+        var exception = new HttpRequestMethodNotSupportedException("PATCH");
+
+        ResponseEntity<ApiErrorResponse> response = handler.handleMethodNotAllowed(exception, request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(405);
+        assertThat(response.getHeaders().getAllow()).isEmpty();
+    }
+
+    @Test
+    void handleUnsupportedMediaType_returns415() {
+        var exception = new HttpMediaTypeNotSupportedException("text/plain not supported");
+
+        ResponseEntity<ApiErrorResponse> response = handler.handleUnsupportedMediaType(exception, request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(415);
+        assertThat(response.getBody().code()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
+        assertThat(response.getBody().path()).isEqualTo("/vehicles/x/status");
+    }
+
+    @Test
+    void handleNotAcceptable_returns406WithoutBody() {
+        var exception = new HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON));
+
+        ResponseEntity<Void> response = handler.handleNotAcceptable(exception);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(406);
+        assertThat(response.getBody()).isNull();
     }
 }

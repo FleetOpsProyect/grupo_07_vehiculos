@@ -42,8 +42,6 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
-      # Llaves internas X-Api-Key (cliente:llave,cliente:llave). Vacío = /vehicles sin protección.
-      API_KEYS: ${API_KEYS:-}
     ports:
       - "8085:8085"
       - "18001:18001"

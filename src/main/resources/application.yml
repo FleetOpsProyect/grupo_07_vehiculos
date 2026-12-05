@@ -56,10 +56,6 @@ fleetops:
   # Mensajería SNS/SQS (HU-13). Sin topic o sin cola configurados, esa parte no arranca.
   # Credenciales: cadena por defecto del SDK (rol del EC2 en AWS; AWS_ACCESS_KEY_ID y
   # AWS_SECRET_ACCESS_KEY del entorno en local con LocalStack). El código no lleva claves.
-  # Llaves internas para /vehicles (cabecera X-Api-Key), formato cliente:llave separadas por coma.
-  # Vacío = sin protección (local y pruebas). En el EC2 van en API_KEYS del .env, nunca en el repo.
-  security:
-    api-keys: ${API_KEYS:}
   messaging:
     enabled: ${FLEETOPS_MESSAGING_ENABLED:true}
     region: ${AWS_REGION:us-east-1}

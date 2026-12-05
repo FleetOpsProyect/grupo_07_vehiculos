@@ -205,8 +205,7 @@ class VehicleApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/vehicles']").exists())
                 .andExpect(jsonPath("$.paths['/vehicles/{id}']").exists())
-                .andExpect(jsonPath("$.components.securitySchemes.apiKey.name").value("X-Api-Key"))
-                .andExpect(jsonPath("$.components.securitySchemes.apiKey.in").value("header"));
+                .andExpect(jsonPath("$.components.securitySchemes").doesNotExist());
     }
 
     @Test

@@ -159,6 +159,23 @@ class DocumentHandlersTest extends ConsumerTestSupport {
     }
 
     @Test
+    void renewed_withAnotherExpiredDocument_keepsStatusAndDoesNotPublish() {
+        Vehicle vehicle = activeVehicle();
+        vehicle.addBlock(BlockType.DOCUMENT, "doc-1", "SOAT", NOW);
+        vehicle.addBlock(BlockType.DOCUMENT, "doc-2", "RTM", NOW);
+        stored(vehicle);
+
+        boolean changed = renewed.handle(event(renewed.eventType(), "owner_type", "VEHICLE",
+                "owner_id", vehicle.id().toString(), "previous_document_id", "doc-1"));
+
+        assertThat(changed).isTrue();
+        assertThat(vehicle.status()).isEqualTo(VehicleStatus.INACTIVE_EXPIRED_DOCUMENTS);
+        assertThat(vehicle.blocks()).extracting(VehicleBlock::blockKey).containsExactly("DOCUMENT:doc-2");
+        verify(vehicles).save(vehicle);
+        verifyNoInteractions(history, outbox);
+    }
+
+    @Test
     void renewed_withoutThatBlock_changesNothing() {
         Vehicle vehicle = activeVehicle();
         stored(vehicle);
@@ -183,5 +200,13 @@ class DocumentHandlersTest extends ConsumerTestSupport {
 
         assertThat(renewed.handle(event(renewed.eventType(), "owner_type", "VEHICLE",
                 "owner_id", vehicle.id().toString(), "previous_document_id", "doc-1"))).isFalse();
+    }
+
+    @Test
+    void renewed_withoutPreviousDocumentId_isInvalid() {
+        var invalid = event(renewed.eventType(), "owner_type", "VEHICLE",
+                "owner_id", UUID.randomUUID().toString());
+
+        assertThatThrownBy(() -> renewed.handle(invalid)).isInstanceOf(InvalidEventDataException.class);
     }
 }

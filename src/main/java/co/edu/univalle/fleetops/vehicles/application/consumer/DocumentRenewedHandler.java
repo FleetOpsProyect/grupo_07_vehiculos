@@ -3,7 +3,6 @@ package co.edu.univalle.fleetops.vehicles.application.consumer;
 import co.edu.univalle.fleetops.vehicles.application.event.EventData;
 import co.edu.univalle.fleetops.vehicles.application.event.IncomingEvent;
 import co.edu.univalle.fleetops.vehicles.application.event.VehicleEvents;
-import co.edu.univalle.fleetops.vehicles.application.exception.InvalidEventDataException;
 import co.edu.univalle.fleetops.vehicles.application.port.out.EventOutbox;
 import co.edu.univalle.fleetops.vehicles.application.port.out.StatusHistoryRepository;
 import co.edu.univalle.fleetops.vehicles.application.port.out.VehicleRepository;
@@ -30,6 +29,9 @@ public class DocumentRenewedHandler extends VehicleEventHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(DocumentRenewedHandler.class);
 
+    private record RenewedPayload(UUID vehicleId, String previousDocumentId) {
+    }
+
     /**
      * Crea el consumidor.
      *
@@ -50,38 +52,26 @@ public class DocumentRenewedHandler extends VehicleEventHandler {
 
     @Override
     public boolean handle(IncomingEvent event) {
-        UUID vehicleId;
-        String previousDocumentId;
-        try {
-            if (!DocumentExpiredHandler.VEHICLE_OWNER.equals(EventData.text(event.data(), "owner_type"))) {
-                return false;
-            }
-            vehicleId = EventData.uuid(event.data(), "owner_id");
-            previousDocumentId = EventData.text(event.data(), "previous_document_id");
-        } catch (InvalidEventDataException invalid) {
-            LOG.error("Invalid payload in {} (event_id {}): {}", EVENT_TYPE, event.eventId(), invalid.getMessage());
-            throw invalid;
+        Optional<RenewedPayload> payload = parsePayload(event, () -> parseVehicleOwnerId(event)
+                .map(id -> new RenewedPayload(id, EventData.text(event.data(), "previous_document_id"))));
+        if (payload.isEmpty()) {
+            return false;
         }
-        Optional<Vehicle> found = activeVehicle(vehicleId);
+        RenewedPayload data = payload.get();
+        Optional<Vehicle> found = findActiveVehicleOrWarn(data.vehicleId(), event);
         if (found.isEmpty()) {
-            LOG.warn("Vehicle {} not found or deleted when processing {} (event_id {})",
-                    vehicleId, EVENT_TYPE, event.eventId());
             return false;
         }
         Vehicle vehicle = found.get();
         VehicleStatus previous = vehicle.status();
         OffsetDateTime now = now();
-        if (!vehicle.removeBlocks(List.of(BlockType.DOCUMENT + ":" + previousDocumentId), now)) {
+        if (!vehicle.removeBlocks(List.of(BlockType.DOCUMENT + ":" + data.previousDocumentId()), now)) {
             LOG.info("Vehicle {} has no active block for document {} in {} (event_id {})",
-                    vehicleId, previousDocumentId, EVENT_TYPE, event.eventId());
+                    data.vehicleId(), data.previousDocumentId(), EVENT_TYPE, event.eventId());
             return false;
         }
-        if (vehicle.status() != previous) {
-            saveStatusChange(vehicle, previous, StatusChangeCause.DOCUMENT_RENEWED, BlockType.DOCUMENT.name(),
-                    VehicleEvents.BLOCK_REMOVED, previousDocumentId, now);
-        } else {
-            save(vehicle);
-        }
+        persistConditionalStatusChange(vehicle, previous, StatusChangeCause.DOCUMENT_RENEWED,
+                BlockType.DOCUMENT.name(), VehicleEvents.BLOCK_REMOVED, data.previousDocumentId(), now);
         return true;
     }
 }

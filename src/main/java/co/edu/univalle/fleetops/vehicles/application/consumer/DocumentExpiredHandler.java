@@ -3,7 +3,6 @@ package co.edu.univalle.fleetops.vehicles.application.consumer;
 import co.edu.univalle.fleetops.vehicles.application.event.EventData;
 import co.edu.univalle.fleetops.vehicles.application.event.IncomingEvent;
 import co.edu.univalle.fleetops.vehicles.application.event.VehicleEvents;
-import co.edu.univalle.fleetops.vehicles.application.exception.InvalidEventDataException;
 import co.edu.univalle.fleetops.vehicles.application.port.out.EventOutbox;
 import co.edu.univalle.fleetops.vehicles.application.port.out.StatusHistoryRepository;
 import co.edu.univalle.fleetops.vehicles.application.port.out.VehicleRepository;
@@ -15,8 +14,6 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * {@code document_expired_event} (Documentación, G1): si el dueño es un vehículo, agrega
@@ -30,7 +27,8 @@ public class DocumentExpiredHandler extends VehicleEventHandler {
     /** Valor de {@code owner_type} de los documentos de vehículos. */
     public static final String VEHICLE_OWNER = "VEHICLE";
 
-    private static final Logger LOG = LoggerFactory.getLogger(DocumentExpiredHandler.class);
+    private record ExpiredPayload(UUID vehicleId, String documentId, String documentType) {
+    }
 
     /**
      * Crea el consumidor.
@@ -52,38 +50,25 @@ public class DocumentExpiredHandler extends VehicleEventHandler {
 
     @Override
     public boolean handle(IncomingEvent event) {
-        UUID vehicleId;
-        String documentId;
-        String documentType;
-        try {
-            if (!VEHICLE_OWNER.equals(EventData.text(event.data(), "owner_type"))) {
-                return false;
-            }
-            vehicleId = EventData.uuid(event.data(), "owner_id");
-            documentId = EventData.text(event.data(), "document_id");
-            documentType = EventData.optionalText(event.data(), "document_type");
-        } catch (InvalidEventDataException invalid) {
-            LOG.error("Invalid payload in {} (event_id {}): {}", EVENT_TYPE, event.eventId(), invalid.getMessage());
-            throw invalid;
+        Optional<ExpiredPayload> payload = parsePayload(event, () -> parseVehicleOwnerId(event)
+                .map(id -> new ExpiredPayload(id, EventData.text(event.data(), "document_id"),
+                        EventData.optionalText(event.data(), "document_type"))));
+        if (payload.isEmpty()) {
+            return false;
         }
-        Optional<Vehicle> found = activeVehicle(vehicleId);
+        ExpiredPayload data = payload.get();
+        Optional<Vehicle> found = findActiveVehicleOrWarn(data.vehicleId(), event);
         if (found.isEmpty()) {
-            LOG.warn("Vehicle {} not found or deleted when processing {} (event_id {})",
-                    vehicleId, EVENT_TYPE, event.eventId());
             return false;
         }
         Vehicle vehicle = found.get();
         VehicleStatus previous = vehicle.status();
         OffsetDateTime now = now();
-        if (!vehicle.addBlock(BlockType.DOCUMENT, documentId, documentType, now)) {
+        if (!vehicle.addBlock(BlockType.DOCUMENT, data.documentId(), data.documentType(), now)) {
             return false;
         }
-        if (vehicle.status() != previous) {
-            saveStatusChange(vehicle, previous, StatusChangeCause.DOCUMENT_EXPIRED, BlockType.DOCUMENT.name(),
-                    VehicleEvents.BLOCK_ADDED, documentId, now);
-        } else {
-            save(vehicle);
-        }
+        persistConditionalStatusChange(vehicle, previous, StatusChangeCause.DOCUMENT_EXPIRED,
+                BlockType.DOCUMENT.name(), VehicleEvents.BLOCK_ADDED, data.documentId(), now);
         return true;
     }
 }

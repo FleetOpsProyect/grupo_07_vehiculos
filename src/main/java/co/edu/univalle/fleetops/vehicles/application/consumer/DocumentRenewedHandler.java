@@ -15,6 +15,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * {@code document_renewed_event} (Documentación, G1): si el dueño es un vehículo, quita
@@ -24,6 +26,11 @@ public class DocumentRenewedHandler extends VehicleEventHandler {
 
     /** Tipo de evento que atiende. */
     public static final String EVENT_TYPE = "document_renewed_event";
+
+    private static final Logger LOG = LoggerFactory.getLogger(DocumentRenewedHandler.class);
+
+    private record RenewedPayload(UUID vehicleId, String previousDocumentId) {
+    }
 
     /**
      * Crea el consumidor.
@@ -45,23 +52,26 @@ public class DocumentRenewedHandler extends VehicleEventHandler {
 
     @Override
     public boolean handle(IncomingEvent event) {
-        if (!DocumentExpiredHandler.VEHICLE_OWNER.equals(EventData.text(event.data(), "owner_type"))) {
+        Optional<RenewedPayload> payload = parsePayload(event, () -> parseVehicleOwnerId(event)
+                .map(id -> new RenewedPayload(id, EventData.text(event.data(), "previous_document_id"))));
+        if (payload.isEmpty()) {
             return false;
         }
-        UUID vehicleId = EventData.uuid(event.data(), "owner_id");
-        String previousDocumentId = EventData.text(event.data(), "previous_document_id");
-        Optional<Vehicle> found = activeVehicle(vehicleId);
+        RenewedPayload data = payload.get();
+        Optional<Vehicle> found = findActiveVehicleOrWarn(data.vehicleId(), event);
         if (found.isEmpty()) {
             return false;
         }
         Vehicle vehicle = found.get();
         VehicleStatus previous = vehicle.status();
         OffsetDateTime now = now();
-        if (!vehicle.removeBlocks(List.of(BlockType.DOCUMENT + ":" + previousDocumentId), now)) {
+        if (!vehicle.removeBlocks(List.of(BlockType.DOCUMENT + ":" + data.previousDocumentId()), now)) {
+            LOG.info("Vehicle {} has no active block for document {} in {} (event_id {})",
+                    data.vehicleId(), data.previousDocumentId(), EVENT_TYPE, event.eventId());
             return false;
         }
-        saveStatusChange(vehicle, previous, StatusChangeCause.DOCUMENT_RENEWED, BlockType.DOCUMENT.name(),
-                VehicleEvents.BLOCK_REMOVED, previousDocumentId, now);
+        persistConditionalStatusChange(vehicle, previous, StatusChangeCause.DOCUMENT_RENEWED,
+                BlockType.DOCUMENT.name(), VehicleEvents.BLOCK_REMOVED, data.previousDocumentId(), now);
         return true;
     }
 }

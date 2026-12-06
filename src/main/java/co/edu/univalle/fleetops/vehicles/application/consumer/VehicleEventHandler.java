@@ -1,6 +1,9 @@
 package co.edu.univalle.fleetops.vehicles.application.consumer;
 
+import co.edu.univalle.fleetops.vehicles.application.event.EventData;
+import co.edu.univalle.fleetops.vehicles.application.event.IncomingEvent;
 import co.edu.univalle.fleetops.vehicles.application.event.VehicleEvents;
+import co.edu.univalle.fleetops.vehicles.application.exception.InvalidEventDataException;
 import co.edu.univalle.fleetops.vehicles.application.port.in.IncomingEventHandler;
 import co.edu.univalle.fleetops.vehicles.application.port.out.EventOutbox;
 import co.edu.univalle.fleetops.vehicles.application.port.out.StatusHistoryRepository;
@@ -14,6 +17,9 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Base de los consumidores que cambian un vehículo. Corren dentro de la transacción del consumo
@@ -21,6 +27,8 @@ import java.util.UUID;
  * no queda nada. Los eventos de un vehículo desconocido o eliminado no tienen efecto.
  */
 public abstract class VehicleEventHandler implements IncomingEventHandler {
+
+    private static final Logger LOG = LoggerFactory.getLogger(VehicleEventHandler.class);
 
     private final VehicleRepository vehicles;
     private final StatusHistoryRepository history;
@@ -51,6 +59,75 @@ public abstract class VehicleEventHandler implements IncomingEventHandler {
      */
     protected Optional<Vehicle> activeVehicle(UUID vehicleId) {
         return vehicles.findById(vehicleId).filter(vehicle -> !vehicle.isDeleted());
+    }
+
+    /**
+     * Busca un vehículo activo y registra una advertencia si no existe o está eliminado.
+     *
+     * @param vehicleId id del vehículo
+     * @param event evento que se está procesando
+     * @return el vehículo, o vacío si no existe o está eliminado
+     */
+    protected Optional<Vehicle> findActiveVehicleOrWarn(UUID vehicleId, IncomingEvent event) {
+        Optional<Vehicle> found = activeVehicle(vehicleId);
+        if (found.isEmpty()) {
+            LOG.warn("Vehicle {} not found or deleted when processing {} (event_id {})",
+                    vehicleId, eventType(), event.eventId());
+        }
+        return found;
+    }
+
+    /**
+     * Ejecuta la lectura y validación del payload registrando un error antes de propagar
+     * {@link InvalidEventDataException}.
+     *
+     * @param event evento recibido
+     * @param reader función que extrae y valida los campos del payload
+     * @param <T> tipo del resultado extraído
+     * @return datos validados
+     */
+    protected <T> T parsePayload(IncomingEvent event, Supplier<T> reader) {
+        try {
+            return reader.get();
+        } catch (InvalidEventDataException invalid) {
+            LOG.error("Invalid payload in {} (event_id {}): {}", eventType(), event.eventId(), invalid.getMessage());
+            throw invalid;
+        }
+    }
+
+    /**
+     * Lee el identificador de un vehículo dueño de documento si {@code owner_type} es {@code VEHICLE}.
+     *
+     * @param event evento recibido
+     * @return el UUID del vehículo, o vacío si el dueño no es un vehículo
+     */
+    protected Optional<UUID> parseVehicleOwnerId(IncomingEvent event) {
+        if (!DocumentExpiredHandler.VEHICLE_OWNER.equals(EventData.text(event.data(), "owner_type"))) {
+            return Optional.empty();
+        }
+        return Optional.of(EventData.uuid(event.data(), "owner_id"));
+    }
+
+    /**
+     * Guarda el vehículo y, solo si su estado cambió, registra historial y publica
+     * {@code vehicle_status_changed_event}.
+     *
+     * @param vehicle vehículo ya modificado
+     * @param previous estado antes del cambio
+     * @param cause causa para el historial
+     * @param causeType tipo de la causa en el evento
+     * @param action acción en el evento
+     * @param sourceId id que originó el cambio
+     * @param now momento del cambio
+     */
+    protected void persistConditionalStatusChange(Vehicle vehicle, VehicleStatus previous, StatusChangeCause cause,
+                                                  String causeType, String action, String sourceId,
+                                                  OffsetDateTime now) {
+        if (vehicle.status() != previous) {
+            saveStatusChange(vehicle, previous, cause, causeType, action, sourceId, now);
+        } else {
+            save(vehicle);
+        }
     }
 
     /**

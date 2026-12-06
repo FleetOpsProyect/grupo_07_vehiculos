@@ -49,6 +49,12 @@ fleetops:
   services:
     documents:
       url: ${DOCUMENTS_SERVICE_URL:http://localhost:8081}
+      # Para conectar y, aparte, para leer; si se pasa, GET /vehicles?valid_until responde 503
+      timeout-ms: ${DOCUMENTS_TIMEOUT_MS:2000}
+      # Tras "failures" fallos seguidos deja de llamar a G1 durante "wait-ms" y responde 503 al instante
+      circuit-breaker:
+        failures: ${DOCUMENTS_CB_FAILURES:5}
+        wait-ms: ${DOCUMENTS_CB_WAIT_MS:30000}
     assignments:
       url: ${ASSIGNMENTS_SERVICE_URL:http://localhost:8082}
       # Para conectar y, aparte, para leer; si se pasa, DELETE responde 503 sin borrar

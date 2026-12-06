@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import co.edu.univalle.fleetops.vehicles.application.command.ChangeToMaintenanceCommand;
+import co.edu.univalle.fleetops.vehicles.application.query.ListEligibleVehiclesQuery;
 import co.edu.univalle.fleetops.vehicles.application.query.ListVehiclesQuery;
+import co.edu.univalle.fleetops.vehicles.application.result.EligibleVehiclesResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehiclePageResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehicleSummaryResult;
 import co.edu.univalle.fleetops.vehicles.domain.exception.FieldError;
@@ -12,8 +14,10 @@ import co.edu.univalle.fleetops.vehicles.domain.exception.ValidationException;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleStatus;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleType;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.ChangeStatusRequest;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.EligibleVehiclesResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehiclePageResponse;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -204,5 +208,56 @@ class VehicleWebMapperTest {
         assertThat(response.total()).isEqualTo(1);
         assertThat(response.summary()).containsExactly(Map.entry(VehicleStatus.ACTIVE, 1L),
                 Map.entry(VehicleStatus.ON_ROUTE, 0L));
+    }
+
+    @Test
+    void toEligibleQuery_validDateAndType_buildsQueryWithoutErrors() {
+        ListEligibleVehiclesQuery query = VehicleWebMapper.toEligibleQuery("CAR", "2026-12-31");
+
+        assertThat(query.type()).isEqualTo(VehicleType.CAR);
+        assertThat(query.validUntil()).isEqualTo(LocalDate.of(2026, 12, 31));
+        assertThat(query.preValidationErrors()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"31-12-2026", "2026-02-30", "2026/12/31", "manana"})
+    void toEligibleQuery_invalidDate_reportsInvalidFormat(String rawDate) {
+        ListEligibleVehiclesQuery query = VehicleWebMapper.toEligibleQuery(null, rawDate);
+
+        assertThat(query.validUntil()).isNull();
+        assertThat(query.preValidationErrors()).containsExactly(new FieldError("valid_until", "INVALID_FORMAT"));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  "})
+    void toEligibleQuery_blankDate_leavesItForTheUseCase(String rawDate) {
+        ListEligibleVehiclesQuery query = VehicleWebMapper.toEligibleQuery(null, rawDate);
+
+        assertThat(query.validUntil()).isNull();
+        assertThat(query.preValidationErrors()).isEmpty();
+    }
+
+    @Test
+    void toEligibleQuery_invalidType_reportsIt() {
+        ListEligibleVehiclesQuery query = VehicleWebMapper.toEligibleQuery("BUS", "2026-12-31");
+
+        assertThat(query.preValidationErrors()).containsExactly(new FieldError("type", "INVALID_FORMAT"));
+    }
+
+    @Test
+    void toEligibleResponse_copiesContentTotalAndTruncated() {
+        var row = new VehicleSummaryResult(VEHICLE_ID, "ABC123", VehicleType.CAR, "Kia", "Picanto", 2020,
+                new BigDecimal("1000.0"), VehicleStatus.ACTIVE);
+
+        EligibleVehiclesResponse response =
+                VehicleWebMapper.toEligibleResponse(new EligibleVehiclesResult(List.of(row), 501, true));
+
+        assertThat(response.content()).singleElement().satisfies(vehicle -> {
+            assertThat(vehicle.vehicleId()).isEqualTo(VEHICLE_ID);
+            assertThat(vehicle.plate()).isEqualTo("ABC123");
+        });
+        assertThat(response.total()).isEqualTo(501);
+        assertThat(response.truncated()).isTrue();
     }
 }

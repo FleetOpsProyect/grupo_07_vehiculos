@@ -1,6 +1,7 @@
 package co.edu.univalle.fleetops.vehicles.infrastructure.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -205,6 +206,11 @@ class VehicleApiIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/vehicles']").exists())
                 .andExpect(jsonPath("$.paths['/vehicles/{id}']").exists())
+                .andExpect(jsonPath("$.paths['/vehicles'].post.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['/vehicles'].get.responses['403']").exists())
+                .andExpect(jsonPath("$.paths['/vehicles/{id}'].get.responses['403'].description",
+                        containsString("MAINTENANCE_TECHNICIAN")))
+                .andExpect(jsonPath("$.paths['/vehicles/{id}'].delete.responses['401']").doesNotExist())
                 .andExpect(jsonPath("$.components.securitySchemes").doesNotExist());
     }
 

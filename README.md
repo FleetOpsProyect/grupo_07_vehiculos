@@ -293,7 +293,8 @@ Despliegue manual o rollback a mano desde el EC2: `cd ~/app && ./deploy.sh <sha_
 Hecho: dominio y casos de uso, persistencia JPA con Flyway V1–V6, `POST /vehicles` (HU-01),
 `GET /vehicles/{id}` (HU-02), `GET /vehicles` con filtros y `summary` (HU-03), `PUT /vehicles/{id}/status`
 (HU-04: paso a IN_MAINTENANCE, idempotente por `maintenance_id`), `PUT /vehicles/{id}` (HU-11),
-`DELETE /vehicles/{id}` (baja lógica, consulta a Asignaciones con `AssignmentsHttpClient`), manejador de
+`DELETE /vehicles/{id}` (baja lógica, consulta a Asignaciones con `AssignmentsHttpClient`),
+`GET /vehicles?valid_until=` (aptos para asignar, consulta a Documentación con `HttpDocumentValidityClient`), manejador de
 errores, filtro `X-Correlation-Id`, Swagger, `/health`, `/ready` y `/metrics` (en el puerto 18001 en
 producción), Docker, los workflows de CI/CD, el EC2, la infraestructura de mensajería (HU-13) y los eventos
 de alta, edición, cambio de estado y baja con `version_number`. Si la base de
@@ -301,11 +302,14 @@ datos no responde, cualquier endpoint responde 503 `SERVICE_UNAVAILABLE` y regis
 
 ## Pendiente
 
-- [ ] **Endpoint restante**: `GET /vehicles?valid_until=` (aptos; caso de uso y puerto ya existen).
-- [ ] **Cliente de G1**: reemplazar `PendingDocumentValidityClient` (`GET /documents/validity-check`,
-  lotes de 100) por un cliente HTTP con timeout de 2 s que lance `DocumentServiceUnavailableException`
-  (503), como `AssignmentsHttpClient`. Hoy ese marcador responde 503 siempre y es lo único de
-  `infrastructure/client` excluido de JaCoCo y de la cobertura de Sonar.
+- [ ] **Conectar con G1**: `HttpDocumentValidityClient` llama a
+  `GET {DOCUMENTS_SERVICE_URL}/documents/validity-check?owner_type=VEHICLE&valid_until=…&owner_ids=…&page=0&size=100`
+  (hasta 100 ids) y solo lee `data[].owner_id`. Timeout de 2 s (`DOCUMENTS_TIMEOUT_MS`) y circuit breaker
+  (Resilience4j): tras 5 fallos seguidos (`DOCUMENTS_CB_FAILURES`) no llama a G1 durante 30 s
+  (`DOCUMENTS_CB_WAIT_MS`) y luego deja pasar una llamada de prueba. Cualquier falla responde 503
+  `DOCUMENT_SERVICE_UNAVAILABLE`, nunca una lista sin validar. Falta de parte de G1: leer `occurred_at` (no
+  `timestamp`) en `vehicle_created_event` para que su réplica tenga nuestros vehículos, cargar los vehículos
+  creados antes de su suscripción, registrar documentos de prueba y darnos la URL para `DOCUMENTS_SERVICE_URL`.
 - [ ] **Confirmar con G2**: `AssignmentsHttpClient` llama a `GET {ASSIGNMENTS_SERVICE_URL}/assignment/active?vehicle_id={id}`
   y solo lee `total` (sección 6 del contrato). G2 debe confirmar que acepta `vehicle_id` y devuelve `total`, y
   hay que poner su URL en `ASSIGNMENTS_SERVICE_URL` del EC2. Sin respuesta en 2 s, un código distinto de 2xx o

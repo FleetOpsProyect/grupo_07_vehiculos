@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import co.edu.univalle.fleetops.vehicles.application.port.in.ChangeToMaintenanceUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.DeleteVehicleUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.GetVehicleUseCase;
+import co.edu.univalle.fleetops.vehicles.application.port.in.ListEligibleVehiclesUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.ListVehiclesUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.RegisterVehicleUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.UpdateVehicleUseCase;
@@ -49,6 +50,9 @@ class VehicleDatabaseUnavailableTest {
 
     @MockitoBean
     private ListVehiclesUseCase listVehicles;
+
+    @MockitoBean
+    private ListEligibleVehiclesUseCase listEligibleVehicles;
 
     @MockitoBean
     private DeleteVehicleUseCase deleteVehicle;
@@ -120,5 +124,17 @@ class VehicleDatabaseUnavailableTest {
                 .andExpect(jsonPath("$.timestamp", matchesPattern(".*-05:00$")))
                 .andExpect(jsonPath("$.status").doesNotExist())
                 .andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    @Test
+    void eligible_databaseDown_returns503WithoutStatusField() throws Exception {
+        when(listEligibleVehicles.execute(any()))
+                .thenThrow(new DataAccessResourceFailureException("Connection refused"));
+
+        mvc.perform(get("/vehicles").param("valid_until", "2026-12-31"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.path").value("/vehicles"))
+                .andExpect(jsonPath("$.status").doesNotExist());
     }
 }

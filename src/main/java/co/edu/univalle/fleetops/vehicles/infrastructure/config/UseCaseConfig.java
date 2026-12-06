@@ -86,12 +86,13 @@ public class UseCaseConfig {
      *
      * @param vehicles persistencia de vehículos
      * @param documents consulta de vigencia a Documentación
+     * @param clock reloj en GMT-5
      * @return el caso de uso
      */
     @Bean
     public ListEligibleVehiclesUseCase listEligibleVehiclesUseCase(VehicleRepository vehicles,
-            DocumentValidityPort documents) {
-        return new ListEligibleVehiclesService(vehicles, documents);
+            DocumentValidityPort documents, Clock clock) {
+        return new ListEligibleVehiclesService(vehicles, documents, clock);
     }
 
     /**

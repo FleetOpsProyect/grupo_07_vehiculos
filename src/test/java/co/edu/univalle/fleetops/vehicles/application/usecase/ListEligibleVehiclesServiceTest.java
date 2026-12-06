@@ -15,16 +15,18 @@ import co.edu.univalle.fleetops.vehicles.application.query.ListEligibleVehiclesQ
 import co.edu.univalle.fleetops.vehicles.application.result.EligibleVehiclesResult;
 import co.edu.univalle.fleetops.vehicles.application.support.VehicleFixtures;
 import co.edu.univalle.fleetops.vehicles.application.exception.DocumentServiceUnavailableException;
+import co.edu.univalle.fleetops.vehicles.domain.exception.FieldError;
+import co.edu.univalle.fleetops.vehicles.domain.exception.ValidationException;
 import co.edu.univalle.fleetops.vehicles.domain.model.Vehicle;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleType;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -39,8 +41,12 @@ class ListEligibleVehiclesServiceTest {
     private VehicleRepository vehicles;
     @Mock
     private DocumentValidityPort documents;
-    @InjectMocks
     private ListEligibleVehiclesService service;
+
+    @BeforeEach
+    void createService() {
+        service = new ListEligibleVehiclesService(vehicles, documents, VehicleFixtures.CLOCK);
+    }
 
     private static List<Vehicle> candidates(int count) {
         return IntStream.range(0, count).mapToObj(i -> VehicleFixtures.activeVehicle()).toList();
@@ -115,5 +121,56 @@ class ListEligibleVehiclesServiceTest {
                 .thenThrow(new DocumentServiceUnavailableException(new RuntimeException("timeout")));
 
         assertThatThrownBy(() -> service.execute(QUERY)).isInstanceOf(DocumentServiceUnavailableException.class);
+    }
+
+    @Test
+    void execute_validUntilBeforeToday_rejectsWithOutOfRangeWithoutCallingAnyone() {
+        var query = new ListEligibleVehiclesQuery(null, LocalDate.of(2026, 10, 26));
+
+        assertThatThrownBy(() -> service.execute(query))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.errors())
+                        .containsExactly(new FieldError("valid_until", "OUT_OF_RANGE")));
+        verifyNoInteractions(vehicles, documents);
+    }
+
+    @Test
+    void execute_validUntilToday_isAccepted() {
+        when(vehicles.findActiveByType(null)).thenReturn(List.of());
+
+        var todayInBogota = new ListEligibleVehiclesQuery(null, LocalDate.of(2026, 10, 27));
+
+        EligibleVehiclesResult result = service.execute(todayInBogota);
+
+        assertThat(result.total()).isZero();
+    }
+
+    @Test
+    void execute_emptyValidUntil_rejectsAsRequired() {
+        var query = new ListEligibleVehiclesQuery(null, null);
+
+        assertThatThrownBy(() -> service.execute(query))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.errors())
+                        .containsExactly(new FieldError("valid_until", "REQUIRED")));
+    }
+
+    @Test
+    void execute_formatErrorsFromTheWebLayer_areReportedWithoutAddingRequired() {
+        var query = new ListEligibleVehiclesQuery(null, null, List.of(
+                new FieldError("type", "INVALID_FORMAT"), new FieldError("valid_until", "INVALID_FORMAT")));
+
+        assertThatThrownBy(() -> service.execute(query))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.errors()).containsExactly(
+                        new FieldError("type", "INVALID_FORMAT"), new FieldError("valid_until", "INVALID_FORMAT")));
+        verifyNoInteractions(vehicles, documents);
+    }
+
+    @Test
+    void execute_typeFormatErrorAndPastDate_reportsBoth() {
+        var query = new ListEligibleVehiclesQuery(null, LocalDate.of(2026, 1, 1),
+                List.of(new FieldError("type", "INVALID_FORMAT")));
+
+        assertThatThrownBy(() -> service.execute(query))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.errors()).containsExactly(
+                        new FieldError("type", "INVALID_FORMAT"), new FieldError("valid_until", "OUT_OF_RANGE")));
     }
 }

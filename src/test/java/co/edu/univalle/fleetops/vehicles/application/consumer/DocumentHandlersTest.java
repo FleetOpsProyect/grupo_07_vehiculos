@@ -4,6 +4,7 @@ import static co.edu.univalle.fleetops.vehicles.application.support.VehicleFixtu
 import static co.edu.univalle.fleetops.vehicles.application.support.VehicleFixtures.activeVehicle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import co.edu.univalle.fleetops.vehicles.application.event.VehicleEvents;
@@ -11,6 +12,7 @@ import co.edu.univalle.fleetops.vehicles.application.exception.InvalidEventDataE
 import co.edu.univalle.fleetops.vehicles.domain.model.BlockType;
 import co.edu.univalle.fleetops.vehicles.domain.model.StatusChangeCause;
 import co.edu.univalle.fleetops.vehicles.domain.model.Vehicle;
+import co.edu.univalle.fleetops.vehicles.domain.model.VehicleBlock;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleStatus;
 import java.util.Map;
 import java.util.UUID;
@@ -54,17 +56,53 @@ class DocumentHandlersTest extends ConsumerTestSupport {
     }
 
     @Test
-    void expired_blockedVehicle_addsTheBlockAndPublishesAlthoughTheStatusStays() {
+    void expired_onRouteVehicle_changesStatusAndPreservesRoute() {
+        Vehicle vehicle = activeVehicle();
+        UUID routeId = UUID.randomUUID();
+        vehicle.startRoute(routeId, NOW.minusHours(1));
+        stored(vehicle);
+
+        boolean changed = expired.handle(event(expired.eventType(), "owner_type", "VEHICLE",
+                "owner_id", vehicle.id().toString(), "document_id", "doc-1", "document_type", "RTM"));
+
+        assertThat(changed).isTrue();
+        assertThat(vehicle.status()).isEqualTo(VehicleStatus.INACTIVE_EXPIRED_DOCUMENTS);
+        assertThat(vehicle.activeRouteId()).isEqualTo(routeId);
+        assertThat(historyEntry().cause()).isEqualTo(StatusChangeCause.DOCUMENT_EXPIRED);
+    }
+
+    @Test
+    void expired_blockedVehicle_addsTheBlockWithoutPublishingStatusChanged() {
         Vehicle vehicle = activeVehicle();
         vehicle.addBlock(BlockType.INCIDENT, "inc-1", null, NOW);
         stored(vehicle);
 
-        expired.handle(event(expired.eventType(), "owner_type", "VEHICLE", "owner_id", vehicle.id().toString(),
-                "document_id", "doc-1"));
+        boolean changed = expired.handle(event(expired.eventType(), "owner_type", "VEHICLE",
+                "owner_id", vehicle.id().toString(), "document_id", "doc-1"));
 
-        assertThat(recordedData(VehicleEvents.STATUS_CHANGED, vehicle))
-                .containsEntry("previous_status", "BLOCKED")
-                .containsEntry("status", "BLOCKED");
+        assertThat(changed).isTrue();
+        assertThat(vehicle.status()).isEqualTo(VehicleStatus.BLOCKED);
+        assertThat(vehicle.blocks()).extracting(VehicleBlock::blockKey)
+                .containsExactly("INCIDENT:inc-1", "DOCUMENT:doc-1");
+        verify(vehicles).save(vehicle);
+        verifyNoInteractions(history, outbox);
+    }
+
+    @Test
+    void expired_secondDocument_addsSecondBlockWithoutPublishingStatusChanged() {
+        Vehicle vehicle = activeVehicle();
+        vehicle.addBlock(BlockType.DOCUMENT, "doc-1", "SOAT", NOW);
+        stored(vehicle);
+
+        boolean changed = expired.handle(event(expired.eventType(), "owner_type", "VEHICLE",
+                "owner_id", vehicle.id().toString(), "document_id", "doc-2", "document_type", "RTM"));
+
+        assertThat(changed).isTrue();
+        assertThat(vehicle.status()).isEqualTo(VehicleStatus.INACTIVE_EXPIRED_DOCUMENTS);
+        assertThat(vehicle.blocks()).extracting(VehicleBlock::blockKey)
+                .containsExactly("DOCUMENT:doc-1", "DOCUMENT:doc-2");
+        verify(vehicles).save(vehicle);
+        verifyNoInteractions(history, outbox);
     }
 
     @Test

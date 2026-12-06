@@ -4,6 +4,7 @@ import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.BlockResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.ChangeStatusRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.CreateVehicleRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.DeletedVehicleResponse;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.EligibleVehiclesResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.UpdateVehicleRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehiclePageResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleResponse;
@@ -11,9 +12,11 @@ import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleSummaryRe
 import co.edu.univalle.fleetops.vehicles.application.command.ChangeToMaintenanceCommand;
 import co.edu.univalle.fleetops.vehicles.application.command.RegisterVehicleCommand;
 import co.edu.univalle.fleetops.vehicles.application.command.UpdateVehicleCommand;
+import co.edu.univalle.fleetops.vehicles.application.query.ListEligibleVehiclesQuery;
 import co.edu.univalle.fleetops.vehicles.application.query.ListVehiclesQuery;
 import co.edu.univalle.fleetops.vehicles.application.result.BlockResult;
 import co.edu.univalle.fleetops.vehicles.application.result.DeletedVehicleResult;
+import co.edu.univalle.fleetops.vehicles.application.result.EligibleVehiclesResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehiclePageResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehicleResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehicleSummaryResult;
@@ -21,7 +24,9 @@ import co.edu.univalle.fleetops.vehicles.domain.exception.FieldError;
 import co.edu.univalle.fleetops.vehicles.domain.exception.ValidationException;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleStatus;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleType;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -118,6 +123,35 @@ public final class VehicleWebMapper {
     }
 
     /**
+     * Convierte los parámetros de GET /vehicles con {@code valid_until} en una consulta de vehículos
+     * aptos. Reporta juntos los errores de formato de {@code type} y {@code valid_until}
+     * ({@code AAAA-MM-DD}, fecha de calendario válida); el caso de uso agrega {@code REQUIRED} si la
+     * fecha llegó vacía y {@code OUT_OF_RANGE} si es anterior a hoy.
+     *
+     * @param type tipo recibido, o {@code null}
+     * @param validUntil fecha recibida
+     * @return la consulta con los errores de formato encontrados
+     */
+    public static ListEligibleVehiclesQuery toEligibleQuery(String type, String validUntil) {
+        List<FieldError> errors = new ArrayList<>();
+        VehicleType parsedType = parseOptionalEnum(type, VehicleType.class, "type", errors);
+        LocalDate parsedDate = parseOptionalDate(validUntil, "valid_until", errors);
+        return new ListEligibleVehiclesQuery(parsedType, parsedDate, List.copyOf(errors));
+    }
+
+    /**
+     * Convierte el resultado de vehículos aptos en la respuesta HTTP de GET /vehicles con {@code valid_until}.
+     *
+     * @param result vehículos aptos calculados por el caso de uso
+     * @return el DTO de respuesta
+     */
+    public static EligibleVehiclesResponse toEligibleResponse(EligibleVehiclesResult result) {
+        return new EligibleVehiclesResponse(
+                result.content().stream().map(VehicleWebMapper::toSummaryResponse).toList(),
+                result.total(), result.truncated());
+    }
+
+    /**
      * Convierte la página del caso de uso en la respuesta HTTP de GET /vehicles.
      *
      * @param result página calculada por el caso de uso
@@ -203,6 +237,18 @@ public final class VehicleWebMapper {
         try {
             return Enum.valueOf(type, raw);
         } catch (IllegalArgumentException e) {
+            errors.add(new FieldError(field, INVALID_FORMAT));
+            return null;
+        }
+    }
+
+    private static LocalDate parseOptionalDate(String raw, String field, List<FieldError> errors) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
             errors.add(new FieldError(field, INVALID_FORMAT));
             return null;
         }

@@ -3,6 +3,8 @@ package co.edu.univalle.fleetops.vehicles.infrastructure.web.controller;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.ChangeStatusRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.CreateVehicleRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.DeletedVehicleResponse;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.EligibleVehiclesResponse;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.GatewayErrorResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.UpdateVehicleRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehiclePageResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleResponse;
@@ -12,6 +14,7 @@ import co.edu.univalle.fleetops.vehicles.infrastructure.web.mapper.VehicleWebMap
 import co.edu.univalle.fleetops.vehicles.application.port.in.ChangeToMaintenanceUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.DeleteVehicleUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.GetVehicleUseCase;
+import co.edu.univalle.fleetops.vehicles.application.port.in.ListEligibleVehiclesUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.ListVehiclesUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.RegisterVehicleUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.UpdateVehicleUseCase;
@@ -44,9 +47,23 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Vehicles")
 public class VehicleController {
 
+    /** 401 del API Gateway: llega sin token o con un token que Cognito no reconoce. */
+    static final String GATEWAY_401 = "Lo responde el API Gateway, no este servicio: falta el encabezado "
+            + "Authorization o el token no es válido. Cuerpo {\"message\": \"Unauthorized\"}, fuera del "
+            + "formato común de error.";
+    /** 403 del API Gateway para las rutas solo de FLEET_ADMIN. */
+    static final String GATEWAY_403_FLEET_ADMIN = "Lo responde el API Gateway, no este servicio: el token "
+            + "expiró o el rol no es FLEET_ADMIN. Cuerpo {\"message\": \"Forbidden\"}, fuera del formato "
+            + "común de error.";
+    /** 403 del API Gateway para el detalle, que también consulta el técnico de mantenimiento. */
+    static final String GATEWAY_403_ADMIN_OR_TECHNICIAN = "Lo responde el API Gateway, no este servicio: el "
+            + "token expiró o el rol no es FLEET_ADMIN ni MAINTENANCE_TECHNICIAN. Cuerpo "
+            + "{\"message\": \"Forbidden\"}, fuera del formato común de error.";
+
     private final RegisterVehicleUseCase registerVehicle;
     private final GetVehicleUseCase getVehicle;
     private final ListVehiclesUseCase listVehicles;
+    private final ListEligibleVehiclesUseCase listEligibleVehicles;
     private final UpdateVehicleUseCase updateVehicle;
     private final ChangeToMaintenanceUseCase changeToMaintenance;
     private final DeleteVehicleUseCase deleteVehicle;
@@ -57,16 +74,19 @@ public class VehicleController {
      * @param registerVehicle caso de uso de alta
      * @param getVehicle caso de uso de detalle
      * @param listVehicles caso de uso de listado
+     * @param listEligibleVehicles caso de uso de vehículos aptos ({@code valid_until})
      * @param updateVehicle caso de uso de edicion
      * @param changeToMaintenance caso de uso de paso a mantenimiento
      * @param deleteVehicle caso de uso de baja lógica
      */
     public VehicleController(RegisterVehicleUseCase registerVehicle, GetVehicleUseCase getVehicle,
-            ListVehiclesUseCase listVehicles, UpdateVehicleUseCase updateVehicle,
-            ChangeToMaintenanceUseCase changeToMaintenance, DeleteVehicleUseCase deleteVehicle) {
+            ListVehiclesUseCase listVehicles, ListEligibleVehiclesUseCase listEligibleVehicles,
+            UpdateVehicleUseCase updateVehicle, ChangeToMaintenanceUseCase changeToMaintenance,
+            DeleteVehicleUseCase deleteVehicle) {
         this.registerVehicle = registerVehicle;
         this.getVehicle = getVehicle;
         this.listVehicles = listVehicles;
+        this.listEligibleVehicles = listEligibleVehicles;
         this.updateVehicle = updateVehicle;
         this.changeToMaintenance = changeToMaintenance;
         this.deleteVehicle = deleteVehicle;
@@ -83,6 +103,10 @@ public class VehicleController {
     @ApiResponse(responseCode = "201", description = "Vehículo creado")
     @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR")
     @ApiResponse(responseCode = "409", description = "PLATE_ALREADY_EXISTS")
+    @ApiResponse(responseCode = "401", description = GATEWAY_401,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = GATEWAY_403_FLEET_ADMIN,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
     public ResponseEntity<VehicleResponse> register(@RequestBody CreateVehicleRequest request) {
         VehicleResult result = registerVehicle.execute(VehicleWebMapper.toCommand(request));
         return ResponseEntity.created(URI.create("/vehicles/" + result.vehicleId()))
@@ -91,22 +115,40 @@ public class VehicleController {
 
     /**
      * GET /vehicles: listado paginado con filtros opcionales y el conteo por estado de toda la flota.
-     * Los parámetros llegan como texto para que un 400 informe todos los inválidos a la vez.
+     * Si llega {@code valid_until}, devuelve en cambio los vehículos ACTIVE cuyos documentos siguen
+     * vigentes hasta esa fecha según Documentación (G1), sin paginar; {@code status}, {@code page} y
+     * {@code size} se ignoran. Los parámetros llegan como texto para que un 400 informe todos los
+     * inválidos a la vez.
      *
      * @param status filtro opcional por estado; DELETED no se acepta
      * @param type filtro opcional por tipo
      * @param page página desde 0; por defecto 0
      * @param size tamaño de página de 1 a 100; por defecto 20
-     * @return 200 con la página y el bloque {@code summary}
+     * @param validUntil fecha {@code AAAA-MM-DD}, no anterior a hoy (GMT-5); activa el listado de aptos
+     * @return 200 con la página y el bloque {@code summary}, o con los aptos si llegó {@code valid_until}
      */
     @GetMapping
-    @Operation(summary = "Lista vehículos paginados, con filtros opcionales y el conteo por estado de la flota")
-    @ApiResponse(responseCode = "200", description = "Página de vehículos con summary")
-    @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR: status, type, page o size inválidos",
+    @Operation(summary = "Lista vehículos paginados; con valid_until, solo los ACTIVE con documentos vigentes",
+            description = "Sin valid_until: página de vehículos con filtros status y type, y el conteo por "
+                    + "estado de la flota. Con valid_until: consulta a Documentación (G1) en lotes de 100 y "
+                    + "devuelve los vehículos ACTIVE (filtro opcional type) con todos sus documentos "
+                    + "obligatorios vigentes hasta esa fecha, sin paginar: content con hasta 500, total y "
+                    + "truncated. Si Documentación falla o no responde, 503 y nunca una lista sin validar.")
+    @ApiResponse(responseCode = "200", description = "Página de vehículos con summary, o vehículos aptos",
+            content = @Content(schema = @Schema(oneOf = {VehiclePageResponse.class,
+                EligibleVehiclesResponse.class})))
+    @ApiResponse(responseCode = "400",
+            description = "VALIDATION_ERROR: status, type, page, size o valid_until inválidos "
+                    + "(valid_until: INVALID_FORMAT, REQUIRED u OUT_OF_RANGE si es anterior a hoy)",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    @ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE: base de datos no disponible",
+    @ApiResponse(responseCode = "401", description = GATEWAY_401,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = GATEWAY_403_FLEET_ADMIN,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
+    @ApiResponse(responseCode = "503",
+            description = "SERVICE_UNAVAILABLE (base de datos) o DOCUMENT_SERVICE_UNAVAILABLE (Documentación)",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    public VehiclePageResponse list(
+    public Object list(
             @Parameter(description = "ACTIVE, ON_ROUTE, BLOCKED, IN_MAINTENANCE o INACTIVE_EXPIRED_DOCUMENTS")
             @RequestParam(required = false) String status,
             @Parameter(description = "CAR, PICKUP_TRUCK o SPECIALIZED_VEHICLE")
@@ -114,7 +156,13 @@ public class VehicleController {
             @Parameter(description = "Página desde 0 (por defecto 0)")
             @RequestParam(required = false) String page,
             @Parameter(description = "Tamaño de página de 1 a 100 (por defecto 20)")
-            @RequestParam(required = false) String size) {
+            @RequestParam(required = false) String size,
+            @Parameter(description = "AAAA-MM-DD, no anterior a hoy: solo vehículos ACTIVE con documentos vigentes")
+            @RequestParam(name = "valid_until", required = false) String validUntil) {
+        if (validUntil != null) {
+            return VehicleWebMapper.toEligibleResponse(
+                    listEligibleVehicles.execute(VehicleWebMapper.toEligibleQuery(type, validUntil)));
+        }
         return VehicleWebMapper.toPageResponse(
                 listVehicles.execute(VehicleWebMapper.toQuery(status, type, page, size)));
     }
@@ -130,6 +178,10 @@ public class VehicleController {
     @ApiResponse(responseCode = "200", description = "Vehículo encontrado")
     @ApiResponse(responseCode = "404", description = "VEHICLE_NOT_FOUND: no existe o el id no es UUID",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "401", description = GATEWAY_401,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = GATEWAY_403_ADMIN_OR_TECHNICIAN,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
     @ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE: base de datos no disponible",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public VehicleResponse get(@PathVariable String id) {
@@ -150,6 +202,10 @@ public class VehicleController {
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     @ApiResponse(responseCode = "404", description = "VEHICLE_NOT_FOUND: no existe, está eliminado o el id no es UUID",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "401", description = GATEWAY_401,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = GATEWAY_403_FLEET_ADMIN,
+            content = @Content(schema = @Schema(implementation = GatewayErrorResponse.class)))
     @ApiResponse(responseCode = "503", description = "SERVICE_UNAVAILABLE: base de datos no disponible",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public VehicleResponse update(@PathVariable String id, @RequestBody UpdateVehicleRequest request) {

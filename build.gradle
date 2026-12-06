@@ -49,6 +49,8 @@ dependencies {
 
     // Swagger / OpenAPI
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.14'
+    // Circuit breaker del cliente de Documentación (G1); solo el núcleo, sin anotaciones de Spring
+    implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.3.0'
 
     // Métricas para Prometheus (GET /metrics)
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
@@ -85,8 +87,6 @@ dependencies {
 
 def jacocoExclusions = [
     'co/edu/univalle/fleetops/vehicles/infrastructure/config/**',
-    // Cliente de G1 pendiente (marcador que responde 503): se mide cuando el equipo lo implemente
-    'co/edu/univalle/fleetops/vehicles/infrastructure/client/Pending*',
     'co/edu/univalle/fleetops/vehicles/VehiclesApplication.class'
 ]
 

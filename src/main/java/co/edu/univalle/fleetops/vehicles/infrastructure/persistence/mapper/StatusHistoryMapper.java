@@ -4,7 +4,7 @@ import co.edu.univalle.fleetops.vehicles.infrastructure.persistence.entity.Statu
 import co.edu.univalle.fleetops.vehicles.domain.model.StatusHistoryEntry;
 import org.springframework.stereotype.Component;
 
-/** Convierte un registro del historial del dominio en su fila JPA. */
+/** Convierte un registro del historial entre el dominio y su fila JPA. */
 @Component
 public class StatusHistoryMapper {
 
@@ -25,5 +25,17 @@ public class StatusHistoryMapper {
         entity.setIncidentId(entry.incidentId());
         entity.setChangedAt(entry.changedAt());
         return entity;
+    }
+
+    /**
+     * Crea el registro del dominio a partir de la fila.
+     *
+     * @param entity fila leída
+     * @return el registro del dominio
+     */
+    public StatusHistoryEntry toDomain(StatusHistoryEntity entity) {
+        return new StatusHistoryEntry(entity.getId(), entity.getVehicleId(), entity.getFromStatus(),
+                entity.getToStatus(), entity.getCause(), entity.getSourceId(), entity.getChangedAt(),
+                entity.getIncidentId());
     }
 }

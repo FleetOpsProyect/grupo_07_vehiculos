@@ -39,6 +39,8 @@ spring:
 
 server:
   port: 8085
+  # Detrás de Nginx (HTTPS): usa X-Forwarded-Proto/Host para armar URLs, como la que Swagger usa en "Execute"
+  forward-headers-strategy: framework
   # t3.micro (1 GB): menos hilos que los 200 por defecto
   tomcat:
     threads:

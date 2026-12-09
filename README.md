@@ -655,28 +655,4 @@ Spring, JPA, Jackson ni Lombok; el controller solo traduce HTTP ↔ caso de uso.
 
 Al terminar: `./gradlew clean build` en verde.
 
-## Estado del proyecto
 
-### Hecho
-
-- [x] Dominio con estado calculado por bloqueos, validaciones y versión de negocio
-- [x] `POST /vehicles`, `GET /vehicles` (filtros, paginación y `summary`), `GET /vehicles/{id}`, `PUT /vehicles/{id}`
-- [x] `PUT /vehicles/{id}/status` (paso a mantenimiento, idempotente)
-- [x] `DELETE /vehicles/{id}` con consulta a Asignaciones — **conectado y probado en producción**
-- [x] `GET /vehicles?valid_until=…` con consulta a Documentación y circuit breaker — **conectado y probado en producción**
-- [x] `GET /vehicles/{id}/history` — **desplegado y probado**
-- [x] Formato común de errores, `X-Correlation-Id`, Swagger con 401/403 del gateway
-- [x] Persistencia con Flyway V1–V7 y carga inicial de 250 vehículos
-- [x] Outbox transaccional y publicación de los 5 eventos en SNS
-- [x] Consumo de los 6 eventos de otros grupos por SQS, con idempotencia y DLQ
-- [x] Suscripción activa al topic de Documentación (G1)
-- [x] Topic con permisos por cuenta; Asignaciones (G2) y Documentación (G1) suscritos
-- [x] Arquitectura hexagonal verificada con ArchUnit; cobertura 100 % en dominio y aplicación
-- [x] Docker, CI (Checkstyle, pruebas, JaCoCo, SonarCloud) y CD a EC2 con rollback automático
-- [x] EC2 con Elastic IP, DuckDNS, Nginx y HTTPS con renovación automática
-- [x] Swagger funcionando por HTTPS (encabezados reenviados por Nginx)
-- [x] Rutas en el API Gateway con el autorizador de Cognito: `POST /vehicles`, `GET /vehicles`, `GET /vehicles/{id}`, `PUT /vehicles/{id}`, `DELETE /vehicles/{id}` y `GET /vehicles/{id}/history`
-- [x] Catálogo de roles: `DELETE` probado por el gateway (200 con FLEET_ADMIN); EMPLOYEE en el detalle y MANAGEMENT en el listado
-- [x] Eliminada la llave `X-Api-Key` (código, gateway y `.env`)
-- [x] Monitoreo con Prometheus (máquina, contenedores y API)
-- [x] Informe de seguridad con OWASP ZAP y Strix

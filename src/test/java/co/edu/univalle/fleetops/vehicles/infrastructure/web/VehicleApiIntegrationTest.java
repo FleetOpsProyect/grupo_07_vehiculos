@@ -201,6 +201,15 @@ class VehicleApiIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void swagger_behindTheHttpsProxy_advertisesTheHttpsServerUrl() throws Exception {
+        mvc.perform(get("/v3/api-docs")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "fleetops-vehiculos.duckdns.org"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.servers[0].url").value("https://fleetops-vehiculos.duckdns.org"));
+    }
+
+    @Test
     void swagger_apiDocsAreServed() throws Exception {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())

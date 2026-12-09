@@ -2,6 +2,7 @@ package co.edu.univalle.fleetops.vehicles.infrastructure.config;
 
 import co.edu.univalle.fleetops.vehicles.application.port.in.ChangeToMaintenanceUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.DeleteVehicleUseCase;
+import co.edu.univalle.fleetops.vehicles.application.port.in.GetVehicleHistoryUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.GetVehicleUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.ListEligibleVehiclesUseCase;
 import co.edu.univalle.fleetops.vehicles.application.port.in.IncomingEventHandler;
@@ -21,6 +22,7 @@ import co.edu.univalle.fleetops.vehicles.application.usecase.ChangeToMaintenance
 import co.edu.univalle.fleetops.vehicles.application.usecase.DeleteVehicleService;
 import co.edu.univalle.fleetops.vehicles.application.consumer.DocumentExpiredHandler;
 import co.edu.univalle.fleetops.vehicles.application.consumer.DocumentRenewedHandler;
+import co.edu.univalle.fleetops.vehicles.application.usecase.GetVehicleHistoryService;
 import co.edu.univalle.fleetops.vehicles.application.usecase.GetVehicleService;
 import co.edu.univalle.fleetops.vehicles.application.usecase.ListEligibleVehiclesService;
 import co.edu.univalle.fleetops.vehicles.application.usecase.ListVehiclesService;
@@ -68,6 +70,19 @@ public class UseCaseConfig {
     @Bean
     public GetVehicleUseCase getVehicleUseCase(VehicleRepository vehicles) {
         return new GetVehicleService(vehicles);
+    }
+
+    /**
+     * Caso de uso de historial de estados.
+     *
+     * @param vehicles persistencia de vehículos
+     * @param history persistencia del historial
+     * @return el caso de uso
+     */
+    @Bean
+    public GetVehicleHistoryUseCase getVehicleHistoryUseCase(VehicleRepository vehicles,
+            StatusHistoryRepository history) {
+        return new GetVehicleHistoryService(vehicles, history);
     }
 
     /**

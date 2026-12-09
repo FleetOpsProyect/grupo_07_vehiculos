@@ -294,8 +294,9 @@ Hecho: dominio y casos de uso, persistencia JPA con Flyway V1–V6, `POST /vehic
 `GET /vehicles/{id}` (HU-02), `GET /vehicles` con filtros y `summary` (HU-03), `PUT /vehicles/{id}/status`
 (HU-04: paso a IN_MAINTENANCE, idempotente por `maintenance_id`), `PUT /vehicles/{id}` (HU-11),
 `DELETE /vehicles/{id}` (baja lógica, consulta a Asignaciones con `AssignmentsHttpClient`),
-`GET /vehicles?valid_until=` (aptos para asignar, consulta a Documentación con `HttpDocumentValidityClient`), manejador de
-errores, filtro `X-Correlation-Id`, Swagger, `/health`, `/ready` y `/metrics` (en el puerto 18001 en
+`GET /vehicles?valid_until=` (aptos para asignar, consulta a Documentación con `HttpDocumentValidityClient`),
+`GET /vehicles/{id}/history` (historial de estados paginado, del más reciente al más antiguo, incluye eliminados),
+manejador de errores, filtro `X-Correlation-Id`, Swagger, `/health`, `/ready` y `/metrics` (en el puerto 18001 en
 producción), Docker, los workflows de CI/CD, el EC2, la infraestructura de mensajería (HU-13) y los eventos
 de alta, edición, cambio de estado y baja con `version_number`. Si la base de
 datos no responde, cualquier endpoint responde 503 `SERVICE_UNAVAILABLE` y registra el fallo con nivel ERROR.

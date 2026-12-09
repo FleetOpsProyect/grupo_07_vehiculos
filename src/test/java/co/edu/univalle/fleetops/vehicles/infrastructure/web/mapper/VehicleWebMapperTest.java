@@ -6,18 +6,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import co.edu.univalle.fleetops.vehicles.application.command.ChangeToMaintenanceCommand;
 import co.edu.univalle.fleetops.vehicles.application.query.ListEligibleVehiclesQuery;
 import co.edu.univalle.fleetops.vehicles.application.query.ListVehiclesQuery;
+import co.edu.univalle.fleetops.vehicles.application.query.VehicleHistoryQuery;
 import co.edu.univalle.fleetops.vehicles.application.result.EligibleVehiclesResult;
+import co.edu.univalle.fleetops.vehicles.application.result.StatusHistoryItemResult;
+import co.edu.univalle.fleetops.vehicles.application.result.VehicleHistoryResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehiclePageResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehicleSummaryResult;
 import co.edu.univalle.fleetops.vehicles.domain.exception.FieldError;
 import co.edu.univalle.fleetops.vehicles.domain.exception.ValidationException;
+import co.edu.univalle.fleetops.vehicles.domain.model.StatusChangeCause;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleStatus;
 import co.edu.univalle.fleetops.vehicles.domain.model.VehicleType;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.ChangeStatusRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.EligibleVehiclesResponse;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleHistoryResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehiclePageResponse;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -259,5 +265,50 @@ class VehicleWebMapperTest {
         });
         assertThat(response.total()).isEqualTo(501);
         assertThat(response.truncated()).isTrue();
+    }
+
+    @Test
+    void toHistoryQuery_noParameters_usesDefaults() {
+        VehicleHistoryQuery query = VehicleWebMapper.toHistoryQuery(VEHICLE_ID, null, " ");
+
+        assertThat(query.vehicleId()).isEqualTo(VEHICLE_ID);
+        assertThat(query.page()).isZero();
+        assertThat(query.size()).isEqualTo(20);
+        assertThat(query.preValidationErrors()).isEmpty();
+    }
+
+    @Test
+    void toHistoryQuery_validParameters_areParsed() {
+        VehicleHistoryQuery query = VehicleWebMapper.toHistoryQuery(VEHICLE_ID, "2", "50");
+
+        assertThat(query.page()).isEqualTo(2);
+        assertThat(query.size()).isEqualTo(50);
+    }
+
+    @Test
+    void toHistoryQuery_parametersThatAreNotIntegers_reportBothAsInvalidFormat() {
+        VehicleHistoryQuery query = VehicleWebMapper.toHistoryQuery(VEHICLE_ID, "abc", "1.5");
+
+        assertThat(query.preValidationErrors()).containsExactly(new FieldError("page", "INVALID_FORMAT"),
+                new FieldError("size", "INVALID_FORMAT"));
+    }
+
+    @Test
+    void toHistoryResponse_copiesPagingAndConvertsDatesToGmtMinus5() {
+        var item = new StatusHistoryItemResult(OffsetDateTime.parse("2026-12-08T20:00:00Z"), null,
+                VehicleStatus.ACTIVE, StatusChangeCause.VEHICLE_CREATED, null);
+
+        VehicleHistoryResponse response = VehicleWebMapper.toHistoryResponse(
+                new VehicleHistoryResult(VEHICLE_ID, "ABC123", List.of(item), 0, 20, 1));
+
+        assertThat(response.vehicleId()).isEqualTo(VEHICLE_ID);
+        assertThat(response.plate()).isEqualTo("ABC123");
+        assertThat(response.total()).isEqualTo(1);
+        assertThat(response.content()).singleElement().satisfies(change -> {
+            assertThat(change.changedAt()).isEqualTo(OffsetDateTime.parse("2026-12-08T15:00:00-05:00"));
+            assertThat(change.fromStatus()).isNull();
+            assertThat(change.toStatus()).isEqualTo(VehicleStatus.ACTIVE);
+            assertThat(change.cause()).isEqualTo(StatusChangeCause.VEHICLE_CREATED);
+        });
     }
 }

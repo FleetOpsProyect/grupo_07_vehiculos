@@ -5,7 +5,9 @@ import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.ChangeStatusRequ
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.CreateVehicleRequest;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.DeletedVehicleResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.EligibleVehiclesResponse;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.StatusHistoryItemResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.UpdateVehicleRequest;
+import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleHistoryResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehiclePageResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleResponse;
 import co.edu.univalle.fleetops.vehicles.infrastructure.web.dto.VehicleSummaryResponse;
@@ -14,10 +16,13 @@ import co.edu.univalle.fleetops.vehicles.application.command.RegisterVehicleComm
 import co.edu.univalle.fleetops.vehicles.application.command.UpdateVehicleCommand;
 import co.edu.univalle.fleetops.vehicles.application.query.ListEligibleVehiclesQuery;
 import co.edu.univalle.fleetops.vehicles.application.query.ListVehiclesQuery;
+import co.edu.univalle.fleetops.vehicles.application.query.VehicleHistoryQuery;
 import co.edu.univalle.fleetops.vehicles.application.result.BlockResult;
 import co.edu.univalle.fleetops.vehicles.application.result.DeletedVehicleResult;
 import co.edu.univalle.fleetops.vehicles.application.result.EligibleVehiclesResult;
+import co.edu.univalle.fleetops.vehicles.application.result.StatusHistoryItemResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehiclePageResult;
+import co.edu.univalle.fleetops.vehicles.application.result.VehicleHistoryResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehicleResult;
 import co.edu.univalle.fleetops.vehicles.application.result.VehicleSummaryResult;
 import co.edu.univalle.fleetops.vehicles.domain.exception.FieldError;
@@ -137,6 +142,35 @@ public final class VehicleWebMapper {
         VehicleType parsedType = parseOptionalEnum(type, VehicleType.class, "type", errors);
         LocalDate parsedDate = parseOptionalDate(validUntil, "valid_until", errors);
         return new ListEligibleVehiclesQuery(parsedType, parsedDate, List.copyOf(errors));
+    }
+
+    /**
+     * Convierte los parámetros de GET /vehicles/{id}/history en una consulta. Un {@code page} o
+     * {@code size} que no es entero se reporta como {@code INVALID_FORMAT}; el caso de uso suma los errores
+     * de rango. Ausentes o vacíos toman 0 y 20.
+     *
+     * @param vehicleId id del vehículo, ya validado como UUID
+     * @param page página recibida, o {@code null}
+     * @param size tamaño de página recibido, o {@code null}
+     * @return la consulta con los errores de formato encontrados
+     */
+    public static VehicleHistoryQuery toHistoryQuery(UUID vehicleId, String page, String size) {
+        List<FieldError> errors = new ArrayList<>();
+        int parsedPage = parseOptionalInt(page, DEFAULT_PAGE, "page", errors);
+        int parsedSize = parseOptionalInt(size, DEFAULT_SIZE, "size", errors);
+        return new VehicleHistoryQuery(vehicleId, parsedPage, parsedSize, List.copyOf(errors));
+    }
+
+    /**
+     * Convierte la página del historial en la respuesta HTTP, con fechas en GMT-5.
+     *
+     * @param result página calculada por el caso de uso
+     * @return el DTO de respuesta
+     */
+    public static VehicleHistoryResponse toHistoryResponse(VehicleHistoryResult result) {
+        return new VehicleHistoryResponse(result.vehicleId(), result.plate(),
+                result.content().stream().map(VehicleWebMapper::toHistoryItemResponse).toList(),
+                result.page(), result.size(), result.total());
     }
 
     /**
@@ -269,6 +303,11 @@ public final class VehicleWebMapper {
     private static VehicleSummaryResponse toSummaryResponse(VehicleSummaryResult row) {
         return new VehicleSummaryResponse(row.vehicleId(), row.plate(), row.vehicleType(), row.brand(),
                 row.model(), row.year(), row.odometerKm(), row.status());
+    }
+
+    private static StatusHistoryItemResponse toHistoryItemResponse(StatusHistoryItemResult item) {
+        return new StatusHistoryItemResponse(inBogota(item.changedAt()), item.fromStatus(), item.toStatus(),
+                item.cause(), item.sourceId());
     }
 
     private static BlockResponse toBlockResponse(BlockResult block) {
